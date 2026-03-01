@@ -69,6 +69,21 @@ const PLAGUE_SPRING_MULT = 1.4;
 let nextPlague;
 let plagueActive = false;
 
+// ============ Prismatic Bloom ============
+
+let prisms = [];
+const PRISM_INTERVAL = [400, 800];
+const PRISM_LIFESPAN = [120, 220];
+const PRISM_RADIUS = [12, 18];
+const PRISM_MAX = 2;
+const PRISM_DRIFT_SPEED = 0.12;
+const PRISM_HUE_DRIFT = 0.5;
+let nextPrism;
+
+const FACTION_HUES = [215, 8, 130]; // blue, red, plague
+const PRISM_MODES = ['complementary', 'triadic', 'splitComplementary'];
+const PRISM_MODE_WEIGHTS = [0.50, 0.20, 0.30];
+
 // ============ Utilities ============
 
 function scheduleNext(arr) { return gen + arr[0] + Math.floor(Math.random() * (arr[1] - arr[0])); }
@@ -506,7 +521,7 @@ function resetState() {
   age = makeGrid(0); faction = makeGrid(0); ghost = makeGrid(0);
   ghostFaction = makeGrid(0); frontline = makeGrid(false);
   particles = []; shockwaves = []; blackHoles = []; titans = [];
-  portals = []; storms = []; bolts = []; relics = []; gen = 0;
+  portals = []; storms = []; bolts = []; relics = []; prisms = []; gen = 0;
   plagueActive = false; popPlague = 0;
   clearLeaked(); glitchMode = null; glitchTimer = 0; scanCol = 0; scanAccum = 0;
   timeBuffer = []; timeRifts = []; dreamPatterns = []; dreaming = false; dreamIntensity = 0;
@@ -528,6 +543,7 @@ function resetState() {
   nextGlitch = scheduleNext(GLITCH_INTERVAL);
   nextLeak = scheduleNext(LEAK_INTERVAL);
   nextRift = scheduleNext(RIFT_INTERVAL);
+  nextPrism = scheduleNext(PRISM_INTERVAL);
   renderCodexGenes();
 }
 

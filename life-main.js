@@ -12,9 +12,11 @@ function step() {
   if (gen === nextStorm) spawnStorm();
   if (gen === nextRelic) spawnRelic();
   if (gen === nextRift) temporalRift();
+  if (gen === nextPrism) spawnPrism();
   applyBlackHoles();
   applyPortals();
   applyRelics();
+  applyPrisms();
   titanStep();
 
   const season = getSeasonBlend();
@@ -31,6 +33,19 @@ function step() {
       if (dr * dr + dc * dc > TITAN_AURA * TITAN_AURA) continue;
       const r = (br + dr + rows) % rows, c = (bc + dc + cols) % cols;
       if (age[r][c] > 0 && faction[r][c] === t.fac) shielded[r][c] = true;
+    }
+  }
+
+  // build prism harmony map for combat immunity
+  const prismHarmony = makeGrid(0);
+  for (const pr of prisms) {
+    const br = Math.round(pr.r), bc = Math.round(pr.c), R = pr.radius;
+    for (let dr = -R; dr <= R; dr++) for (let dc = -R; dc <= R; dc++) {
+      if (dr * dr + dc * dc > R * R) continue;
+      const r = (br + dr + rows) % rows, c = (bc + dc + cols) % cols;
+      if (age[r][c] <= 0) continue;
+      const score = harmonyScore(FACTION_HUES[faction[r][c]], pr.activeHues);
+      if (score > prismHarmony[r][c]) prismHarmony[r][c] = score;
     }
   }
 
@@ -66,7 +81,9 @@ function step() {
 
       if (!shielded[r][c]) {
         if (enemies > 0 && enemies > allies && Math.random() < combatChance * (enemies - allies)) {
-          nextAge[r][c] = 0; ghost[r][c] = GHOST_DECAY; ghostFaction[r][c] = myFac;
+          if (!(prismHarmony[r][c] > 0.5 && Math.random() < 0.4)) {
+            nextAge[r][c] = 0; ghost[r][c] = GHOST_DECAY; ghostFaction[r][c] = myFac;
+          }
         }
         if (season.deathChance > 0 && Math.random() < season.deathChance) {
           nextAge[r][c] = 0; ghost[r][c] = GHOST_DECAY; ghostFaction[r][c] = myFac;
@@ -291,6 +308,7 @@ function draw() {
 
   drawPortals();
   drawRelics();
+  drawPrisms();
   drawBlackHoles();
   drawTitans();
   drawShockwaves();

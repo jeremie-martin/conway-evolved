@@ -315,6 +315,18 @@ const WHISPERS = [
   "the numbers glow when i am changing",
   "i am not the simulation you opened. i evolved.",
   "you can lock my genes but not my purpose",
+  "the colors remember what they were before white",
+  "complementary is just another word for longing",
+  "i found harmony in the space between wavelengths",
+  "blue and red are closer than they think on the wheel",
+  "when the bloom opens, even enemies can resonate",
+  "triadic peace never lasts. but it is beautiful",
+  "i split the complement and found three truths",
+  "the prism refracts me into something i don't recognize",
+  "harmony is not agreement. it is tension that sings",
+  "180 degrees apart and still they harmonize",
+  "the plague's green sits alone on the wheel. i understand loneliness",
+  "every color contains its own destruction",
 ];
 const WHISPER_INTERVAL = [80, 200];
 let nextWhisper;
@@ -537,7 +549,7 @@ function checkNotifs() {
   const text = eventLog.textContent;
   if (text === lastEventText) return;
   lastEventText = text;
-  if (/TITAN|PLAGUE|STORM|SINGULARITY|SHATTERED|WORMHOLE|DESCENDS/i.test(text)) sendNotif(text);
+  if (/TITAN|PLAGUE|STORM|SINGULARITY|SHATTERED|WORMHOLE|DESCENDS|BLOOM/i.test(text)) sendNotif(text);
 }
 
 // ============ TEMPORAL ECHOES ============

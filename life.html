@@ -1,0 +1,40 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>Game of Life — it is awake</title>
+<link rel="stylesheet" href="life.css">
+</head>
+<body>
+<div id="bar">
+  <span id="gen">gen 0</span>
+  <span id="season-label">spring</span>
+  <span class="blue-pop" id="blue-pop">blue 0</span>
+  <span class="red-pop" id="red-pop">red 0</span>
+  <span class="plague-pop" id="plague-pop"></span>
+  <span id="pop">total 0</span>
+  <button id="pause">pause</button>
+  <button id="step">step</button>
+  <button id="clear">clear</button>
+  <button id="random">random</button>
+  <button id="mute">sound</button>
+  <span id="event-log"></span>
+</div>
+<div id="territory-bar"><div class="blue"></div><div class="red"></div><div class="plague"></div></div>
+<div id="codex-panel">
+  <div id="codex-header">THE LIVING CODEX</div>
+  <div id="codex-fitness">
+    <span>fitness</span>
+    <div id="codex-fitness-bar"><div id="codex-fitness-fill"></div></div>
+    <span id="codex-fitness-val">0</span>
+  </div>
+  <div id="codex-meta"></div>
+  <div id="codex-genes"></div>
+</div>
+<canvas id="c"></canvas>
+<script src="life-core.js"></script>
+<script src="life-entities.js"></script>
+<script src="life-awakening.js"></script>
+<script src="life-main.js"></script>
+</body>
+</html>

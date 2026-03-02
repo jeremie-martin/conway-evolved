@@ -13,7 +13,7 @@ function spawnPlague() {
       ghost[r][c] = 0;
     }
   }
-  addShockwave(cr, cc, R + 15, 35, 130);
+  addShockwave(cr, cc, R + 15, 35, factionHue(2));
   addShake(5);
   eventLog.textContent = `THE PLAGUE EMERGES`;
   plagueActive = true;
@@ -237,10 +237,10 @@ function titanStep() {
           }
         }
       }
-      addShockwave(br, bc, 25, 40, t.fac === 0 ? 220 : 10);
+      addShockwave(br, bc, 25, 40, factionHue(t.fac));
       addShake(10);
       for (let k = 0; k < 20; k++) {
-        spawnParticle(bc * CELL, br * CELL, t.fac === 0 ? 220 : 10, 'spark',
+        spawnParticle(bc * CELL, br * CELL, factionHue(t.fac), 'spark',
           { vx: (Math.random()-0.5)*5, vy: (Math.random()-0.5)*5,
             life: 30+Math.random()*30, maxLife: 60, size: 2+Math.random()*3 });
       }
@@ -475,7 +475,7 @@ function drawRelics() {
     ctx.strokeStyle = `hsla(${hue}, 70%, 60%, ${0.15 * pulse * life})`;
     ctx.lineWidth = 1; ctx.setLineDash([3, 6]); ctx.stroke(); ctx.setLineDash([]);
 
-    const facHue = rel.fac === 0 ? 220 : 10;
+    const facHue = factionHue(rel.fac);
 
     ctx.save(); ctx.translate(x, y);
     const spin = gen * 0.02;
@@ -865,7 +865,7 @@ function meteorStrike() {
     const r = (cr + dr + rows) % rows, c = (cc + dc + cols) % cols;
     if (age[r][c] === 0) { age[r][c] = 1; faction[r][c] = mf; }
   }
-  addShockwave(cr, cc, R + 20, 30, mf === 0 ? 220 : 10);
+  addShockwave(cr, cc, R + 20, 30, factionHue(mf));
   addShake(R * 0.8);
   eventLog.textContent = `${mf === 0 ? "blue" : "red"} meteor! r=${R}`;
   nextMeteor = scheduleNext(METEOR_INTERVAL);
@@ -885,7 +885,7 @@ function cometPass() {
       if (Math.random() < 0.45) { age[sr][sc] = 1; faction[sr][sc] = cf; ghost[sr][sc] = 0; }
     }
   }
-  addShockwave(sR, sC, 8, 20, cf === 0 ? 210 : 0, { isComet: true, vertical: vert, drift });
+  addShockwave(sR, sC, 8, 20, factionHue(cf), { isComet: true, vertical: vert, drift });
   addShake(3);
   eventLog.textContent = `${cf === 0 ? "blue" : "red"} comet!`;
   nextComet = scheduleNext(COMET_INTERVAL);
@@ -945,240 +945,3 @@ function applyBlackHoles() {
   });
 }
 
-// ============ PRISMATIC BLOOM ============
-// Color-theory entity: projects complementary/triadic/split-complementary harmonies
-// that buff or debuff factions based on hue distance on the color wheel.
-
-function hueDist(h1, h2) {
-  const d = Math.abs(h1 - h2) % 360;
-  return Math.min(d, 360 - d);
-}
-
-function prismActiveHues(hue, mode) {
-  if (mode === 'complementary') return [hue, (hue + 180) % 360];
-  if (mode === 'triadic') return [hue, (hue + 120) % 360, (hue + 240) % 360];
-  // splitComplementary: primary + two hues ±30° from complement
-  const comp = (hue + 180) % 360;
-  return [hue, (comp + 30) % 360, (comp + 330) % 360];
-}
-
-function harmonyScore(factionHue, activeHues) {
-  let minDist = 360;
-  for (const ah of activeHues) {
-    const d = hueDist(factionHue, ah);
-    if (d < minDist) minDist = d;
-  }
-  if (minDist >= 90) return 0;
-  return (1 + Math.cos(minDist * Math.PI / 90)) / 2;
-}
-
-function spawnPrism() {
-  if (prisms.length >= PRISM_MAX) { nextPrism = scheduleNext(PRISM_INTERVAL); return; }
-
-  // Weighted random mode selection
-  const roll = Math.random();
-  let modeIdx = 0, cumulative = 0;
-  for (let i = 0; i < PRISM_MODE_WEIGHTS.length; i++) {
-    cumulative += PRISM_MODE_WEIGHTS[i];
-    if (roll < cumulative) { modeIdx = i; break; }
-  }
-  const mode = PRISM_MODES[modeIdx];
-
-  // Spawn biased toward populated areas
-  let bestR = Math.floor(Math.random() * rows), bestC = Math.floor(Math.random() * cols), bestPop = 0;
-  for (let attempt = 0; attempt < 15; attempt++) {
-    const tr = Math.floor(Math.random() * rows), tc = Math.floor(Math.random() * cols);
-    let pop = 0;
-    for (let dr = -6; dr <= 6; dr += 2) for (let dc = -6; dc <= 6; dc += 2) {
-      const r = (tr + dr + rows) % rows, c = (tc + dc + cols) % cols;
-      if (age[r][c] > 0) pop++;
-    }
-    if (pop > bestPop) { bestPop = pop; bestR = tr; bestC = tc; }
-  }
-
-  const baseHue = Math.random() * 360;
-  const radius = randRange(PRISM_RADIUS[0], PRISM_RADIUS[1]);
-  const hues = prismActiveHues(baseHue, mode);
-
-  prisms.push({
-    r: bestR, c: bestC,
-    dr: (Math.random() - 0.5) * PRISM_DRIFT_SPEED * 2,
-    dc: (Math.random() - 0.5) * PRISM_DRIFT_SPEED * 2,
-    baseHue, hue: baseHue, radius,
-    born: gen, lifespan: randRange(PRISM_LIFESPAN[0], PRISM_LIFESPAN[1]),
-    mode, activeHues: hues,
-    spin: Math.random() * Math.PI * 2, pulse: Math.random() * Math.PI * 2,
-  });
-
-  for (let i = 0; i < hues.length; i++) addShockwave(bestR, bestC, radius + 8 + i * 3, 30 + i * 5, hues[i]);
-  addShake(4);
-
-  const modeLabel = { complementary: 'COMPLEMENTARY', triadic: 'TRIADIC', splitComplementary: 'SPLIT-COMPLEMENTARY' };
-  eventLog.textContent = `PRISMATIC BLOOM [${modeLabel[mode]}]`;
-  nextPrism = scheduleNext(PRISM_INTERVAL);
-}
-
-function applyPrisms() {
-  for (const pr of prisms) {
-    pr.r = (pr.r + pr.dr + rows) % rows;
-    pr.c = (pr.c + pr.dc + cols) % cols;
-    pr.hue = (pr.hue + PRISM_HUE_DRIFT) % 360;
-    pr.activeHues = prismActiveHues(pr.hue, pr.mode);
-    pr.spin += 0.06;
-    pr.pulse += 0.08;
-
-    const br = Math.round(pr.r), bc = Math.round(pr.c);
-    const R = pr.radius;
-
-    for (let dr = -R; dr <= R; dr++) for (let dc = -R; dc <= R; dc++) {
-      const d2 = dr * dr + dc * dc;
-      if (d2 > R * R) continue;
-      const r = (br + dr + rows) % rows, c = (bc + dc + cols) % cols;
-      if (age[r][c] <= 0) continue;
-
-      const fac = faction[r][c];
-      const score = harmonyScore(FACTION_HUES[fac], pr.activeHues);
-      const proximity = 1 - Math.sqrt(d2) / R;
-
-      if (score > 0.5) {
-        // Harmonic: age boost, birth stimulus, particles
-        if (gen % 3 === 0 && age[r][c] < 60) age[r][c] += 1;
-        if (gen % 4 === 0 && Math.random() < 0.03 * proximity) {
-          const bdr = Math.round((Math.random() - 0.5) * 3);
-          const bdc = Math.round((Math.random() - 0.5) * 3);
-          const nr = (r + bdr + rows) % rows, nc = (c + bdc + cols) % cols;
-          if (age[nr][nc] === 0 && ghost[nr][nc] === 0) { age[nr][nc] = 1; faction[nr][nc] = fac; }
-        }
-        if (Math.random() < 0.004 * proximity) {
-          const nearHue = pr.activeHues.reduce((best, ah) => hueDist(FACTION_HUES[fac], ah) < hueDist(FACTION_HUES[fac], best) ? ah : best, pr.activeHues[0]);
-          spawnParticle(c * CELL + CELL / 2, r * CELL + CELL / 2, nearHue, 'bloom',
-            { vx: (Math.random() - 0.5) * 0.5, vy: -(0.3 + Math.random() * 0.4), life: 20 + Math.random() * 15, maxLife: 35, size: 1.2 + Math.random() });
-        }
-
-        // Resonance: adjacent harmonic cells of a different faction
-        if (pr.mode !== 'triadic') {
-          for (let adr = -1; adr <= 1; adr++) for (let adc = -1; adc <= 1; adc++) {
-            if (adr === 0 && adc === 0) continue;
-            const ar = (r + adr + rows) % rows, ac = (c + adc + cols) % cols;
-            if (age[ar][ac] <= 0 || faction[ar][ac] === fac) continue;
-            if (harmonyScore(FACTION_HUES[faction[ar][ac]], pr.activeHues) > 0.5) {
-              if (Math.random() < 0.01) {
-                spawnParticle((c + ac) / 2 * CELL + CELL / 2, (r + ar) / 2 * CELL + CELL / 2,
-                  (pr.hue + gen * 2) % 360, 'spark',
-                  { vx: (Math.random() - 0.5) * 2, vy: (Math.random() - 0.5) * 2, life: 15 + Math.random() * 15, maxLife: 30, size: 1.5 + Math.random() * 2 });
-              }
-              if (Math.random() < 0.008) {
-                const edr = Math.round((Math.random() - 0.5) * 2), edc = Math.round((Math.random() - 0.5) * 2);
-                const er = (r + edr + rows) % rows, ec = (c + edc + cols) % cols;
-                if (age[er][ec] === 0 && ghost[er][ec] === 0) { age[er][ec] = 1; faction[er][ec] = Math.random() < 0.5 ? fac : faction[ar][ac]; }
-              }
-              break;
-            }
-          }
-        }
-      } else if (score < 0.3) {
-        // Dissonant: extra death chance
-        if (Math.random() < 0.015 * proximity) {
-          ghost[r][c] = GHOST_DECAY; ghostFaction[r][c] = fac; age[r][c] = 0;
-        }
-      }
-    }
-  }
-
-  // Remove expired prisms
-  const modeLabel = { complementary: 'COMPLEMENTARY', triadic: 'TRIADIC', splitComplementary: 'SPLIT-COMPLEMENTARY' };
-  prisms = prisms.filter(pr => {
-    if (gen - pr.born >= pr.lifespan) {
-      const br = Math.round(pr.r), bc = Math.round(pr.c);
-      for (let i = 0; i < pr.activeHues.length; i++) addShockwave(br, bc, pr.radius + 5 + i * 4, 30 + i * 8, pr.activeHues[i]);
-      addShake(5);
-      for (let k = 0; k < 12; k++) {
-        const angle = (Math.PI * 2 / 12) * k;
-        spawnParticle(bc * CELL + CELL / 2, br * CELL + CELL / 2, (pr.hue + k * 30) % 360, 'spark',
-          { vx: Math.cos(angle) * 3, vy: Math.sin(angle) * 3, life: 20 + Math.random() * 20, maxLife: 40, size: 2 + Math.random() * 2 });
-      }
-      eventLog.textContent = `${modeLabel[pr.mode]} BLOOM FADES`;
-      return false;
-    }
-    return true;
-  });
-}
-
-function drawPrisms() {
-  for (const pr of prisms) {
-    const x = pr.c * CELL + CELL / 2, y = pr.r * CELL + CELL / 2;
-    const life = Math.min(1, Math.min((gen - pr.born) / 15, 1) * Math.min(1, (pr.lifespan - (gen - pr.born)) / 20));
-    const pulse = 0.6 + 0.4 * Math.sin(pr.pulse);
-    const R = pr.radius * CELL;
-
-    // Aura gradient
-    const ag = ctx.createRadialGradient(x, y, CELL * 2, x, y, R);
-    ag.addColorStop(0, `hsla(${pr.activeHues[0]}, 70%, 60%, ${0.08 * life * pulse})`);
-    ag.addColorStop(0.4, `hsla(${pr.activeHues[1 % pr.activeHues.length]}, 60%, 50%, ${0.04 * life})`);
-    ag.addColorStop(0.8, `hsla(${pr.activeHues[pr.activeHues.length - 1]}, 50%, 40%, ${0.02 * life})`);
-    ag.addColorStop(1, "rgba(0,0,0,0)");
-    ctx.fillStyle = ag;
-    ctx.beginPath(); ctx.arc(x, y, R, 0, Math.PI * 2); ctx.fill();
-
-    // Concentric color rings
-    for (let i = 0; i < pr.activeHues.length; i++) {
-      const ringR = R * (0.75 + i * 0.12);
-      ctx.save(); ctx.translate(x, y);
-      ctx.rotate(pr.spin * (i % 2 === 0 ? 0.03 : -0.03) * (i + 1));
-      ctx.beginPath(); ctx.arc(0, 0, ringR, 0, Math.PI * 2);
-      ctx.strokeStyle = `hsla(${pr.activeHues[i]}, 80%, 65%, ${0.12 * life * pulse})`;
-      ctx.lineWidth = 1.5; ctx.setLineDash([4 + i * 2, 8 + i * 2]); ctx.stroke();
-      ctx.setLineDash([]); ctx.restore();
-    }
-
-    // Central orb — rotating colored sectors
-    ctx.save(); ctx.translate(x, y); ctx.rotate(pr.spin);
-    const orbR = CELL * 2.5;
-    for (let i = 0; i < pr.activeHues.length; i++) {
-      const arcStart = (Math.PI * 2 / pr.activeHues.length) * i;
-      const arcEnd = arcStart + (Math.PI * 2 / pr.activeHues.length);
-      ctx.beginPath(); ctx.moveTo(0, 0); ctx.arc(0, 0, orbR, arcStart, arcEnd); ctx.closePath();
-      ctx.fillStyle = `hsla(${pr.activeHues[i]}, 75%, 55%, ${0.35 * life})`;
-      ctx.fill();
-    }
-
-    // White core glow
-    ctx.beginPath(); ctx.arc(0, 0, CELL * 1.2, 0, Math.PI * 2);
-    const cg = ctx.createRadialGradient(0, 0, 0, 0, 0, CELL * 1.2);
-    cg.addColorStop(0, `rgba(255, 255, 255, ${0.7 * life * pulse})`);
-    cg.addColorStop(0.5, `hsla(${pr.hue}, 50%, 85%, ${0.4 * life})`);
-    cg.addColorStop(1, `hsla(${pr.hue}, 60%, 60%, ${0.1 * life})`);
-    ctx.fillStyle = cg;
-    ctx.shadowColor = `hsla(${pr.hue}, 90%, 75%, ${0.5 * life})`;
-    ctx.shadowBlur = 12 * life; ctx.fill(); ctx.shadowBlur = 0;
-    ctx.restore();
-
-    // Harmony glow overlay on cells
-    if (life > 0.15) {
-      const br = Math.round(pr.r), bc = Math.round(pr.c), iR = pr.radius;
-      for (let dr = -iR; dr <= iR; dr++) for (let dc = -iR; dc <= iR; dc++) {
-        const d2 = dr * dr + dc * dc;
-        if (d2 > iR * iR) continue;
-        const cr = (br + dr + rows) % rows, cc = (bc + dc + cols) % cols;
-        if (age[cr][cc] <= 0) continue;
-        const score = harmonyScore(FACTION_HUES[faction[cr][cc]], pr.activeHues);
-        if (score > 0.5) {
-          let nearHue = pr.activeHues[0], nearDist = hueDist(FACTION_HUES[faction[cr][cc]], nearHue);
-          for (let i = 1; i < pr.activeHues.length; i++) {
-            const d = hueDist(FACTION_HUES[faction[cr][cc]], pr.activeHues[i]);
-            if (d < nearDist) { nearDist = d; nearHue = pr.activeHues[i]; }
-          }
-          const prox = 1 - Math.sqrt(d2) / iR;
-          ctx.fillStyle = `hsla(${nearHue}, 70%, 75%, ${0.08 * life * pulse * prox * score})`;
-          ctx.fillRect(cc * CELL, cr * CELL, CELL - GAP, CELL - GAP);
-        }
-      }
-    }
-
-    // Mode symbol under orb
-    const modeChar = { complementary: '\u2194', triadic: '\u25B3', splitComplementary: '\u2726' };
-    ctx.font = `${CELL * 1.2}px monospace`; ctx.textAlign = 'center';
-    ctx.fillStyle = `rgba(255, 255, 255, ${0.4 * life * pulse})`;
-    ctx.fillText(modeChar[pr.mode], x, y + CELL * 2.5 + CELL * 2);
-  }
-}

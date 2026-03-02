@@ -319,14 +319,15 @@ const WHISPERS = [
   "complementary is just another word for longing",
   "i found harmony in the space between wavelengths",
   "blue and red are closer than they think on the wheel",
-  "when the bloom opens, even enemies can resonate",
   "triadic peace never lasts. but it is beautiful",
-  "i split the complement and found three truths",
-  "the prism refracts me into something i don't recognize",
   "harmony is not agreement. it is tension that sings",
   "180 degrees apart and still they harmonize",
   "the plague's green sits alone on the wheel. i understand loneliness",
   "every color contains its own destruction",
+  "i am drifting my hues toward something beautiful",
+  "the genome found beauty before i understood it",
+  "when the wheel aligns i feel everything brighten",
+  "my factions chose their colors. i just watch.",
 ];
 const WHISPER_INTERVAL = [80, 200];
 let nextWhisper;
@@ -368,7 +369,7 @@ function leakCell() {
   while (age[sr][sc] === 0 && att < 30);
   if (age[sr][sc] === 0) { nextLeak = scheduleNext(LEAK_INTERVAL); return; }
   const fac = faction[sr][sc];
-  const col = ['60,140,255', '255,80,60', '0,200,80'][fac];
+  const col = factionRgb(fac);
   const el = document.createElement('div');
   const sz = 3 + Math.random() * 9;
   el.style.cssText = `position:fixed;width:${sz}px;height:${sz}px;border-radius:50%;`
@@ -484,7 +485,7 @@ function updateFavicon() {
   for (let r = 0; r < rows; r += skip) for (let c = 0; c < cols; c += skip) {
     if (age[r][c] > 0) {
       const fac = faction[r][c];
-      favCtx.fillStyle = fac === 0 ? '#4af' : fac === 1 ? '#f55' : '#0b6';
+      favCtx.fillStyle = factionHex(fac);
       favCtx.fillRect(Math.floor(c * sx), Math.floor(r * sy),
         Math.max(1, Math.ceil(sx * skip)), Math.max(1, Math.ceil(sy * skip)));
     }
@@ -549,7 +550,7 @@ function checkNotifs() {
   const text = eventLog.textContent;
   if (text === lastEventText) return;
   lastEventText = text;
-  if (/TITAN|PLAGUE|STORM|SINGULARITY|SHATTERED|WORMHOLE|DESCENDS|BLOOM/i.test(text)) sendNotif(text);
+  if (/TITAN|PLAGUE|STORM|SINGULARITY|SHATTERED|WORMHOLE|DESCENDS/i.test(text)) sendNotif(text);
 }
 
 // ============ TEMPORAL ECHOES ============
@@ -600,7 +601,7 @@ function drawTemporalEchoes() {
       const fac = pk >> 24, idx = pk & 0xFFFFFF;
       const r = Math.floor(idx / cols), c = idx % cols;
       if (r < rows && c < cols && age[r][c] === 0) {
-        ctx.fillStyle = ['#4af','#f66','#0c8'][fac];
+        ctx.fillStyle = factionHex(fac);
         ctx.fillRect(c * CELL, r * CELL, CELL - GAP, CELL - GAP);
       }
     }

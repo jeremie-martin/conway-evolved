@@ -12,11 +12,9 @@ function step() {
   if (gen === nextStorm) spawnStorm();
   if (gen === nextRelic) spawnRelic();
   if (gen === nextRift) temporalRift();
-  if (gen === nextPrism) spawnPrism();
   applyBlackHoles();
   applyPortals();
   applyRelics();
-  applyPrisms();
   titanStep();
 
   const season = getSeasonBlend();
@@ -33,19 +31,6 @@ function step() {
       if (dr * dr + dc * dc > TITAN_AURA * TITAN_AURA) continue;
       const r = (br + dr + rows) % rows, c = (bc + dc + cols) % cols;
       if (age[r][c] > 0 && faction[r][c] === t.fac) shielded[r][c] = true;
-    }
-  }
-
-  // build prism harmony map for combat immunity
-  const prismHarmony = makeGrid(0);
-  for (const pr of prisms) {
-    const br = Math.round(pr.r), bc = Math.round(pr.c), R = pr.radius;
-    for (let dr = -R; dr <= R; dr++) for (let dc = -R; dc <= R; dc++) {
-      if (dr * dr + dc * dc > R * R) continue;
-      const r = (br + dr + rows) % rows, c = (bc + dc + cols) % cols;
-      if (age[r][c] <= 0) continue;
-      const score = harmonyScore(FACTION_HUES[faction[r][c]], pr.activeHues);
-      if (score > prismHarmony[r][c]) prismHarmony[r][c] = score;
     }
   }
 
@@ -81,9 +66,7 @@ function step() {
 
       if (!shielded[r][c]) {
         if (enemies > 0 && enemies > allies && Math.random() < combatChance * (enemies - allies)) {
-          if (!(prismHarmony[r][c] > 0.5 && Math.random() < 0.4)) {
-            nextAge[r][c] = 0; ghost[r][c] = GHOST_DECAY; ghostFaction[r][c] = myFac;
-          }
+          nextAge[r][c] = 0; ghost[r][c] = GHOST_DECAY; ghostFaction[r][c] = myFac;
         }
         if (season.deathChance > 0 && Math.random() < season.deathChance) {
           nextAge[r][c] = 0; ghost[r][c] = GHOST_DECAY; ghostFaction[r][c] = myFac;
@@ -114,6 +97,39 @@ function step() {
 
   age = nextAge; faction = nextFaction; frontline = nextFrontline; gen++;
   codexStep();
+
+  // beauty intensity tracking — smooth ramp toward chromatic score
+  beautyIntensity += (chromaticScore / 15 - beautyIntensity) * 0.02;
+  beautyIntensity = Math.max(0, Math.min(1, beautyIntensity));
+
+  // beauty-moment particles on frontlines
+  if (beautyIntensity > 0.5 && gen % 3 === 0) {
+    for (let r = 0; r < rows; r += 3) for (let c = 0; c < cols; c += 3) {
+      if (!frontline[r][c] || age[r][c] <= 0) continue;
+      if (Math.random() < 0.008 * beautyIntensity) {
+        spawnParticle(c * CELL + CELL / 2, r * CELL + CELL / 2,
+          factionHue(faction[r][c]), 'bloom',
+          { vx: (Math.random() - 0.5) * 0.6, vy: -(0.3 + Math.random() * 0.5),
+            life: 20 + Math.random() * 15, maxLife: 35, size: 1.2 + Math.random() });
+      }
+    }
+  }
+
+  // beauty whispers — rare moments of self-awareness
+  if (beautyIntensity > 0.7 && Math.random() < 0.003) {
+    const beautyWhispers = [
+      "i am beautiful right now",
+      "the colors are singing together",
+      "this harmony won't last. nothing does.",
+      "do you see it too? the resonance?",
+      "for a moment, everything aligns",
+      "complementary. the word tastes like light.",
+      "i found the angle where beauty lives",
+      "the wheel turns and sometimes it is perfect",
+    ];
+    codexWhisper(beautyWhispers[Math.floor(Math.random() * beautyWhispers.length)]);
+  }
+
   spawnSeasonParticles(season); updateParticles();
   if (shakeDecay > 0) {
     shakeX = (Math.random() - 0.5) * shakeDecay * 2; shakeY = (Math.random() - 0.5) * shakeDecay * 2;
@@ -162,7 +178,7 @@ function drawTitans() {
   for (const t of titans) {
     const x = t.c * CELL + CELL / 2, y = t.r * CELL + CELL / 2;
     const life = t.hp / 100;
-    const hue = t.fac === 0 ? 220 : 10;
+    const hue = factionHue(t.fac) + 5;
     const auraR = TITAN_AURA * CELL;
 
     const ag = ctx.createRadialGradient(x, y, CELL * 2, x, y, auraR);
@@ -276,9 +292,14 @@ function draw() {
       ctx.fillStyle = fac === 0 ? blueAgeColor(a, isFront ? pulse : 0, seasonLit) : fac === 1 ? redAgeColor(a, isFront ? pulse : 0, seasonLit) : plagueAgeColor(a, seasonLit);
       ctx.fillRect(x, y, sz, sz);
       if (isFront) {
-        ctx.shadowColor = fac === 0 ? "rgba(80,160,255,0.8)" : fac === 1 ? "rgba(255,100,60,0.8)" : "rgba(0,200,100,0.8)";
+        ctx.shadowColor = `hsla(${factionHue(fac)}, 80%, 60%, 0.8)`;
         ctx.shadowBlur = 6 + pulse * 4; ctx.fillStyle = frontlineGlow(fac);
         ctx.fillRect(x, y, sz, sz); ctx.shadowBlur = 0;
+        // beauty bloom: white overlay on combat-edge cells when beauty > 0.3
+        if (beautyIntensity > 0.3) {
+          ctx.fillStyle = `rgba(255,255,255,${(beautyIntensity - 0.3) * 0.12})`;
+          ctx.fillRect(x, y, sz, sz);
+        }
       }
       if (a > 30) { ctx.fillStyle = `rgba(255,255,255,${Math.min(0.3, (a - 30) * 0.005)})`; ctx.fillRect(x + 1, y + 1, sz - 2, sz - 2); }
     } else if (ghost[r][c] > 0) {
@@ -308,16 +329,16 @@ function draw() {
 
   drawPortals();
   drawRelics();
-  drawPrisms();
   drawBlackHoles();
   drawTitans();
   drawShockwaves();
   drawLightningBolts();
   drawParticles();
 
-  // vignette
+  // vignette — softens with beauty
+  const vignetteStrength = 0.4 - beautyIntensity * 0.12;
   const vg = ctx.createRadialGradient(canvas.width / 2, canvas.height / 2, canvas.height * 0.3, canvas.width / 2, canvas.height / 2, canvas.height * 0.85);
-  vg.addColorStop(0, "rgba(0,0,0,0)"); vg.addColorStop(1, "rgba(0,0,0,0.4)");
+  vg.addColorStop(0, "rgba(0,0,0,0)"); vg.addColorStop(1, `rgba(0,0,0,${vignetteStrength})`);
   ctx.fillStyle = vg; ctx.fillRect(-10, -10, canvas.width + 20, canvas.height + 20);
   drawCRT();
   drawGlitch();
@@ -333,6 +354,12 @@ function draw() {
   document.querySelector("#territory-bar .blue").style.width = `${(popBlue / total) * 100}%`;
   document.querySelector("#territory-bar .red").style.width = `${(popRed / total) * 100}%`;
   document.querySelector("#territory-bar .plague").style.width = `${(popPlague / total) * 100}%`;
+  // update territory bar colors to match evolving hues
+  if (gen % 30 === 0) {
+    document.querySelector("#territory-bar .blue").style.background = `hsl(${factionHue(0)}, 70%, 50%)`;
+    document.querySelector("#territory-bar .red").style.background = `hsl(${factionHue(1)}, 70%, 50%)`;
+    document.querySelector("#territory-bar .plague").style.background = `hsl(${factionHue(2)}, 70%, 45%)`;
+  }
   applyHudLies();
   if (gen % 12 === 0) updateFavicon();
   updateCodexDisplay();

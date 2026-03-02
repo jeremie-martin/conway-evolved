@@ -69,20 +69,48 @@ const PLAGUE_SPRING_MULT = 1.4;
 let nextPlague;
 let plagueActive = false;
 
-// ============ Prismatic Bloom ============
+// ============ Chromatic Beauty ============
 
-let prisms = [];
-const PRISM_INTERVAL = [400, 800];
-const PRISM_LIFESPAN = [120, 220];
-const PRISM_RADIUS = [12, 18];
-const PRISM_MAX = 2;
-const PRISM_DRIFT_SPEED = 0.12;
-const PRISM_HUE_DRIFT = 0.5;
-let nextPrism;
+let beautyIntensity = 0, chromaticScore = 0;
 
-const FACTION_HUES = [215, 8, 130]; // blue, red, plague
-const PRISM_MODES = ['complementary', 'triadic', 'splitComplementary'];
-const PRISM_MODE_WEIGHTS = [0.50, 0.20, 0.30];
+function hueDist(h1, h2) {
+  const d = Math.abs(h1 - h2) % 360;
+  return Math.min(d, 360 - d);
+}
+
+function factionHue(fac) {
+  if (fac === 0) return (215 + genome.blueHueShift.val + 360) % 360;
+  if (fac === 1) return (8 + genome.redHueShift.val + 360) % 360;
+  return 130; // plague fixed
+}
+
+function hueToRgb(h, s, l) {
+  h = ((h % 360) + 360) % 360;
+  s /= 100; l /= 100;
+  const c = (1 - Math.abs(2 * l - 1)) * s;
+  const x = c * (1 - Math.abs((h / 60) % 2 - 1));
+  const m = l - c / 2;
+  let r, g, b;
+  if (h < 60) { r = c; g = x; b = 0; }
+  else if (h < 120) { r = x; g = c; b = 0; }
+  else if (h < 180) { r = 0; g = c; b = x; }
+  else if (h < 240) { r = 0; g = x; b = c; }
+  else if (h < 300) { r = x; g = 0; b = c; }
+  else { r = c; g = 0; b = x; }
+  return [Math.round((r + m) * 255), Math.round((g + m) * 255), Math.round((b + m) * 255)];
+}
+
+function factionRgb(fac) {
+  const h = factionHue(fac);
+  const rgb = hueToRgb(h, 80, 60);
+  return `${rgb[0]},${rgb[1]},${rgb[2]}`;
+}
+
+function factionHex(fac) {
+  const h = factionHue(fac);
+  const rgb = hueToRgb(h, 80, 60);
+  return '#' + rgb.map(v => v.toString(16).padStart(2, '0')).join('');
+}
 
 // ============ Utilities ============
 
@@ -133,6 +161,8 @@ const genome = {
   winterDeath:    { val: 0.015, def: 0.015, min: 0,    max: 0.05, step: 0.002, locked: false, fmt: 'f3', label: 'winter_death' },
   springBirth:    { val: 0.12,  def: 0.12,  min: 0.02, max: 0.30, step: 0.01,  locked: false, fmt: 'f2', label: 'spring_birth' },
   dreamThreshold: { val: 0.06,  def: 0.06,  min: 0.02, max: 0.15, step: 0.005, locked: false, fmt: 'f2', label: 'dream_thresh' },
+  blueHueShift:   { val: 0,     def: 0,     min: -35,  max: 40,   step: 5,     locked: false, fmt: 'd',  label: 'blue_hue' },
+  redHueShift:    { val: 0,     def: 0,     min: -28,  max: 32,   step: 5,     locked: false, fmt: 'd',  label: 'red_hue' },
 };
 
 function fmtGene(g) {
@@ -167,6 +197,8 @@ let codexSigma = 1.0;
 let codexMutations = 0;
 let codexPanelVisible = false;
 let prevGenomeSnap = null;
+let factionHistory = [];
+let stagnationCounter = 0;
 const CODEX_EVAL_INTERVAL = 50;
 const CODEX_WARMUP = 100;
 
@@ -174,15 +206,15 @@ function evaluateFitness() {
   if (popHistory.length < 10) return codexFitness;
   const total = rows * cols;
 
-  // Livingness (0-30): population density in the sweet spot
+  // Livingness (0-20): population density in the sweet spot
   const recentPop = popHistory.slice(-10);
   const avgDensity = recentPop.reduce((s, v) => s + v, 0) / recentPop.length / total;
   let livingness = 0;
   if (avgDensity < 0.01) livingness = 0;
-  else if (avgDensity < 0.08) livingness = (avgDensity / 0.08) * 20;
-  else if (avgDensity <= 0.25) livingness = 30;
-  else if (avgDensity <= 0.45) livingness = 30 - (avgDensity - 0.25) / 0.20 * 15;
-  else livingness = 15 - Math.min(15, (avgDensity - 0.45) * 60);
+  else if (avgDensity < 0.08) livingness = (avgDensity / 0.08) * 14;
+  else if (avgDensity <= 0.25) livingness = 20;
+  else if (avgDensity <= 0.45) livingness = 20 - (avgDensity - 0.25) / 0.20 * 10;
+  else livingness = 10 - Math.min(10, (avgDensity - 0.45) * 40);
   livingness = Math.max(0, livingness);
 
   // Stability (0-25): coefficient of variation in acceptable range
@@ -196,24 +228,65 @@ function evaluateFitness() {
   else if (cv <= 0.4) stability = 25 - (cv - 0.15) / 0.25 * 15;
   else stability = Math.max(0, 10 - (cv - 0.4) * 20);
 
-  // Diversity (0-25): Shannon entropy of faction proportions
+  // Diversity (0-25): Shannon entropy + dominance penalty
   const totalPop = popBlue + popRed + popPlague || 1;
-  const fracs = [popBlue / totalPop, popRed / totalPop, popPlague / totalPop].filter(f => f > 0);
-  const entropy = -fracs.reduce((s, f) => s + f * Math.log2(f), 0);
-  const maxEntropy = Math.log2(fracs.length || 1);
+  const fracs = [popBlue / totalPop, popRed / totalPop, popPlague / totalPop];
+  const aliveFracs = fracs.filter(f => f > 0);
+  const entropy = -aliveFracs.reduce((s, f) => s + f * Math.log2(f), 0);
+  const maxEntropy = Math.log2(aliveFracs.length || 1);
   const normEntropy = maxEntropy > 0 ? entropy / maxEntropy : 0;
-  const diversity = normEntropy * 25;
+  // Smooth penalty when any faction dominates > 65%
+  const maxFrac = Math.max(...fracs);
+  let dominanceMult = 1;
+  if (maxFrac > 0.65) {
+    dominanceMult = Math.max(0.15, 1 - ((maxFrac - 0.65) / 0.30) ** 1.5);
+  }
+  const diversity = normEntropy * 25 * dominanceMult;
 
-  // Tension (0-20): population oscillation (sign changes in delta)
+  // Tension (0-15): population oscillation (sign changes in delta)
   let signChanges = 0;
   for (let i = 2; i < recentPop.length; i++) {
     const d1 = recentPop[i - 1] - recentPop[i - 2];
     const d2 = recentPop[i] - recentPop[i - 1];
     if ((d1 > 0 && d2 < 0) || (d1 < 0 && d2 > 0)) signChanges++;
   }
-  const tension = Math.min(20, signChanges * 4);
+  const tension = Math.min(15, signChanges * 3);
 
-  codexFitness = Math.max(0, Math.min(100, livingness + stability + diversity + tension));
+  // Chromatic Beauty (0-15): color harmony between living factions
+  const popThreshold = totalPop * 0.02;
+  const aliveFacs = [];
+  if (popBlue > popThreshold) aliveFacs.push(0);
+  if (popRed > popThreshold) aliveFacs.push(1);
+  if (popPlague > popThreshold) aliveFacs.push(2);
+
+  let chromatic = 0;
+  if (aliveFacs.length >= 2) {
+    const hues = aliveFacs.map(f => factionHue(f));
+    if (aliveFacs.length === 2) {
+      // Peaked at 180° apart (complementary)
+      const dist = hueDist(hues[0], hues[1]);
+      chromatic = 15 * Math.exp(-((dist - 180) ** 2) / (2 * 30 * 30));
+    } else {
+      // 3 factions: triadic (120° each) OR best complementary pair × 0.8
+      const d01 = hueDist(hues[0], hues[1]);
+      const d02 = hueDist(hues[0], hues[2]);
+      const d12 = hueDist(hues[1], hues[2]);
+      // Triadic score: all three ~120° apart
+      const triadicDev = Math.sqrt(((d01 - 120) ** 2 + (d02 - 120) ** 2 + (d12 - 120) ** 2) / 3);
+      const triadicScore = 15 * Math.exp(-(triadicDev ** 2) / (2 * 25 * 25));
+      // Best complementary pair × 0.8
+      const bestPair = Math.max(
+        Math.exp(-((d01 - 180) ** 2) / (2 * 30 * 30)),
+        Math.exp(-((d02 - 180) ** 2) / (2 * 30 * 30)),
+        Math.exp(-((d12 - 180) ** 2) / (2 * 30 * 30))
+      );
+      const pairScore = 15 * bestPair * 0.8;
+      chromatic = Math.max(triadicScore, pairScore);
+    }
+  }
+  chromaticScore = chromatic;
+
+  codexFitness = Math.max(0, Math.min(100, livingness + stability + diversity + tension + chromatic));
   return codexFitness;
 }
 
@@ -255,10 +328,30 @@ function codexStep() {
   popHistory.push(population);
   if (popHistory.length > 60) popHistory.shift();
 
+  // track faction ratios every generation
+  const facTotal = popBlue + popRed + popPlague || 1;
+  factionHistory.push({ blue: popBlue / facTotal, red: popRed / facTotal, plague: popPlague / facTotal });
+  if (factionHistory.length > 60) factionHistory.shift();
+
   if (gen < CODEX_WARMUP) return;
   if (gen % CODEX_EVAL_INTERVAL !== 0) return;
 
   const density = population / (rows * cols);
+
+  // soft early warning: boost exploration when fitness is mediocre
+  if (codexFitness > 0 && codexFitness < 25 && gen > CODEX_WARMUP + 100) {
+    codexSigma = Math.min(4.0, Math.max(codexSigma, 1.5));
+    if (Math.random() < 0.3) codexWhisper("something is wrong. i can feel it in the numbers.");
+  }
+
+  // monotony detector: persistent faction domination
+  if (factionHistory.length >= 6) {
+    const recent = factionHistory.slice(-6);
+    const avgMax = recent.reduce((s, f) => s + Math.max(f.blue, f.red, f.plague), 0) / recent.length;
+    if (avgMax > 0.80) {
+      codexSigma = Math.min(4.0, Math.max(codexSigma, 1.2));
+    }
+  }
 
   if (density < 0.01 && gen > CODEX_WARMUP + 50) {
     if (bestGenome) {
@@ -272,6 +365,18 @@ function codexStep() {
 
   prevFitness = codexFitness;
   evaluateFitness();
+
+  // stagnation detection: codex gets "bored" of local optima
+  if (Math.abs(codexFitness - prevFitness) < 3) {
+    stagnationCounter++;
+  } else {
+    stagnationCounter = 0;
+  }
+  if (stagnationCounter >= 5) {
+    codexSigma = Math.min(4.0, codexSigma * 1.5);
+    stagnationCounter = 0;
+    if (Math.random() < 0.5) codexWhisper("i feel trapped in these numbers. time to explore.");
+  }
 
   if (codexFitness < 5 && bestGenome && gen > CODEX_WARMUP + 100) {
     restoreGenome(bestGenome);
@@ -478,23 +583,32 @@ function getSeasonBlend() {
 // ============ COLORS ============
 
 function blueAgeColor(a, pulse, sLit) {
-  return `hsl(${215 + Math.min(a * 1.2, 35)}, ${Math.min(100, 70 + a * 0.5)}%, ${Math.min(80, 48 + a * 0.35 + pulse * 6 + sLit)}%)`;
+  const base = factionHue(0);
+  const satBoost = beautyIntensity * 15;
+  const litBoost = beautyIntensity * 3;
+  return `hsl(${base + Math.min(a * 1.2, 35)}, ${Math.min(100, 70 + a * 0.5 + satBoost)}%, ${Math.min(80, 48 + a * 0.35 + pulse * 6 + sLit + litBoost)}%)`;
 }
 function redAgeColor(a, pulse, sLit) {
-  return `hsl(${(365 + 8 - Math.min(a, 25)) % 360}, ${Math.min(100, 70 + a * 0.5)}%, ${Math.min(80, 48 + a * 0.35 + pulse * 6 + sLit)}%)`;
+  const base = factionHue(1);
+  const satBoost = beautyIntensity * 15;
+  const litBoost = beautyIntensity * 3;
+  return `hsl(${(365 + base - Math.min(a, 25)) % 360}, ${Math.min(100, 70 + a * 0.5 + satBoost)}%, ${Math.min(80, 48 + a * 0.35 + pulse * 6 + sLit + litBoost)}%)`;
 }
 function plagueAgeColor(a, sLit) {
-  const hue = 130 - Math.min(a * 0.8, 20);
-  const sat = Math.min(90, 60 + a * 0.5);
-  const lit = Math.min(65, 35 + a * 0.4 + sLit);
+  const base = factionHue(2);
+  const satBoost = beautyIntensity * 15;
+  const litBoost = beautyIntensity * 3;
+  const hue = base - Math.min(a * 0.8, 20);
+  const sat = Math.min(90, 60 + a * 0.5 + satBoost);
+  const lit = Math.min(65, 35 + a * 0.4 + sLit + litBoost);
   return `hsl(${hue}, ${sat}%, ${lit}%)`;
 }
 function ghostColorFor(g, fac) {
   const a = (g / GHOST_DECAY) ** 2 * 0.4;
-  return fac === 0 ? `rgba(60,130,255,${a})` : fac === 1 ? `rgba(255,80,60,${a})` : `rgba(0,200,80,${a})`;
+  return `hsla(${factionHue(fac)}, 80%, 60%, ${a})`;
 }
 function frontlineGlow(fac) {
-  return fac === 0 ? "rgba(100,180,255,0.6)" : fac === 1 ? "rgba(255,120,80,0.6)" : "rgba(0,220,100,0.6)";
+  return `hsla(${factionHue(fac)}, 75%, 65%, 0.6)`;
 }
 
 // ============ GRID ============
@@ -521,13 +635,15 @@ function resetState() {
   age = makeGrid(0); faction = makeGrid(0); ghost = makeGrid(0);
   ghostFaction = makeGrid(0); frontline = makeGrid(false);
   particles = []; shockwaves = []; blackHoles = []; titans = [];
-  portals = []; storms = []; bolts = []; relics = []; prisms = []; gen = 0;
+  portals = []; storms = []; bolts = []; relics = []; gen = 0;
   plagueActive = false; popPlague = 0;
   clearLeaked(); glitchMode = null; glitchTimer = 0; scanCol = 0; scanAccum = 0;
   timeBuffer = []; timeRifts = []; dreamPatterns = []; dreaming = false; dreamIntensity = 0;
   corruptionLevel = 0; canvas.style.transform = ''; document.body.style.filter = '';
   document.title = origTitle;
-  resetGenome(); popHistory = []; codexFitness = 0; prevFitness = 0; bestFitness = 0;
+  beautyIntensity = 0; chromaticScore = 0;
+  resetGenome(); popHistory = []; factionHistory = []; stagnationCounter = 0;
+  codexFitness = 0; prevFitness = 0; bestFitness = 0;
   bestGenome = null; codexSigma = 1.0; codexMutations = 0; prevGenomeSnap = null;
   prevPop = 0; lastDream = 0; prevSeasonIdx = -1;
   // schedule all entity/event timers from gen 0
@@ -543,7 +659,6 @@ function resetState() {
   nextGlitch = scheduleNext(GLITCH_INTERVAL);
   nextLeak = scheduleNext(LEAK_INTERVAL);
   nextRift = scheduleNext(RIFT_INTERVAL);
-  nextPrism = scheduleNext(PRISM_INTERVAL);
   renderCodexGenes();
 }
 
